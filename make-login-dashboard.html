@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make login-protected dashboard</title>
+<style>
+body{font:15px/1.5 Arial,sans-serif;background:#edf0f3;color:#14202b;margin:0;padding:16px}
+main{max-width:560px;margin:0 auto;background:#fff;border:1px solid #d8dee4;border-radius:8px;padding:18px}
+h1{font-size:20px;margin:0 0 12px}label{display:block;font-size:13px;color:#5d6b78;margin:12px 0 4px}
+textarea,input{width:100%;font:inherit;padding:8px;border:1px solid #c5ccd3;border-radius:6px;box-sizing:border-box}
+button{margin-top:14px;font:inherit;background:#0f6e73;color:#fff;border:0;border-radius:6px;padding:10px 16px;cursor:pointer}
+#msg{margin-top:12px;font-size:13px}.sm{font-size:12px;color:#5d6b78}
+</style>
+</head>
+<body>
+<main>
+<h1>Make login-protected dashboard</h1>
+<p class="sm">Everything happens in your browser. Your data and passwords are not sent anywhere.</p>
+<label>1. Dashboard file (vibration-dashboard-offline.html)</label>
+<input type="file" id="file" accept=".html">
+<label>2. Users, one per line as username:password</label>
+<textarea id="users" rows="6" placeholder="ali:Strong-Pass-1&#10;nadeem:Another-Pass-2"></textarea>
+<button id="go">3. Create protected index.html</button>
+<div id="msg"></div>
+<p class="sm">Use long passwords (10+ characters). Run this tool again whenever you save a new dashboard file, then upload the new index.html.</p>
+</main>
+<textarea id="tpl" hidden>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibration Dashboard - Login</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#edf0f3;font:15px Arial,sans-serif;color:#14202b}
+form{background:#fff;border:1px solid #d8dee4;border-radius:8px;padding:22px;width:min(92vw,340px)}
+h1{font-size:19px;margin:0 0 4px}p{margin:0 0 14px;color:#5d6b78;font-size:13px}
+input,button{width:100%;box-sizing:border-box;font:inherit;padding:10px;margin-top:8px;border-radius:6px;border:1px solid #c5ccd3}
+button{background:#0f6e73;color:#fff;border-color:#0f6e73;cursor:pointer}#e{color:#c93c3c;font-size:13px;margin-top:8px;min-height:18px}</style></head>
+<body><form id="f"><h1>Vibration Dashboard</h1><p>Power Cement Limited. Please log in.</p>
+<input id="u" placeholder="Username" autocomplete="username" autocapitalize="none"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
+<button type="submit">Log in</button><div id="e"></div></form>
+<script>
+const P=__PACK__;
+const d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),te=new TextEncoder();
+async function sha(t){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(t.trim().toLowerCase())))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function pk(pw,salt){const m=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['decrypt'])}
+document.getElementById('f').addEventListener('submit',async ev=>{ev.preventDefault();const e=document.getElementById('e');e.textContent='';
+ if(typeof crypto==='undefined'||!crypto.subtle){e.textContent='Please open this page from its https website link, not from a downloaded file.';return}
+ try{const en=P.users[await sha(document.getElementById('u').value)];if(!en)throw 0;
+  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:d(en.i)},await pk(document.getElementById('p').value,d(en.s)),d(en.w));
+  const dk=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+  const html=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:d(P.iv)},dk,d(P.ct)));
+  document.open();document.write(html);document.close()}
+ catch(x){e.textContent='Wrong username or password.'}});
+</script></body></html>
+</textarea>
+<script>
+const $=id=>document.getElementById(id),te=new TextEncoder();
+const b64=buf=>{let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+async function sha(t){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(t.trim().toLowerCase())))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function pk(pw,salt){const m=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt'])}
+async function build(html,lines){
+ const raw=crypto.getRandomValues(new Uint8Array(32)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const dk=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt']);
+ const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},dk,te.encode(html)),users={};
+ for(const l of lines){const i=l.indexOf(':'),name=l.slice(0,i).trim(),pw=l.slice(i+1);
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv2=crypto.getRandomValues(new Uint8Array(12));
+  const w=await crypto.subtle.encrypt({name:'AES-GCM',iv:iv2},await pk(pw,salt),raw);
+  users[await sha(name)]={s:b64(salt),i:b64(iv2),w:b64(w)}}
+ return $('tpl').value.split('__PACK__').join(JSON.stringify({iv:b64(iv),ct:b64(ct),users}))}
+$('go').addEventListener('click',async()=>{const m=$('msg'),f=$('file').files[0];
+ const lines=$('users').value.split('\n').map(x=>x.trim()).filter(x=>x.indexOf(':')>0&&x.split(':').slice(1).join(':').length>=6);
+ if(!f){m.textContent='Please choose the dashboard file first.';return}
+ if(!lines.length){m.textContent='Add at least one user as username:password (password 6+ characters).';return}
+ m.textContent='Working, please wait...';
+ try{const out=await build(await f.text(),lines),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([out],{type:'text/html'}));a.download='index.html';document.body.appendChild(a);a.click();a.remove();
+  m.textContent='Done. index.html downloaded with '+lines.length+' user(s). Upload it to your hosting.'}
+ catch(e){m.textContent='Something went wrong: '+e.message}});
+</script>
+</body>
+</html>
